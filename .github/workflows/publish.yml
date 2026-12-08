@@ -15,7 +15,7 @@ jobs:
     name: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: versions must agree (script == package.json == tag)
         run: |
@@ -69,7 +69,7 @@ jobs:
       contents: read
       id-token: write # npm provenance (signed by the CI identity, not just a token)
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 20
@@ -87,7 +87,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: attach the script and the man page
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
