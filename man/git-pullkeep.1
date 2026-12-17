@@ -8,7 +8,8 @@ git-pullkeep \- pull with uncommitted changes, parking only the files that block
 .SH DESCRIPTION
 \fBgit pull\fR refuses to run when a locally modified file is also modified upstream.
 \fBgit pullkeep\fR parks only those overlapping files in a temporary commit, runs the pull,
-then collapses the temporary and merge commits again with \fBgit reset --mixed\fR.
+then collapses the temporary commit back into uncommitted changes while keeping your own
+local commits (for a merge pull, the merge itself is rebuilt without the temporary commit).
 Every other dirty file never leaves the working tree, the index (staged) state is restored,
 and no stash is created. In merge mode, staged entries outside the overlap are parked too:
 git mergeR refuses to start while the index differs from \fBHEAD\fR, so they block the

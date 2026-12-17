@@ -22,7 +22,7 @@
 set -uo pipefail
 
 PROG=git-pullkeep
-VERSION=0.1.4
+VERSION=0.1.5
 GIT="git -c core.quotepath=false"
 
 # Marker written into the temp commit, so leftovers stay detectable without any state file.
@@ -233,6 +233,51 @@ restore_staging_file() { # $1 = NUL-separated list of paths
 }
 latest_staged_file() { ls -t "$gdir"/pullkeep-staged-* 2>/dev/null | head -n 1; }
 
+# Collapse the temp commit back to uncommitted changes WITHOUT flattening real local work.
+# The old `reset --mixed <upstream>` also discarded every local commit that the pull had
+# just rebased or merged, silently losing history. Instead:
+#   - no local commit between upstream and the temp commit -> reset to upstream (old shape);
+#   - rebase: reset to the temp commit's parent (the rebased local commits stay);
+#   - merge : rebuild the merge with the temp commit's parent as first parent, keeping the
+#             merged tree, so both the local commits and the upstream merge stay in history.
+collapse_temp_commit() { # $1 = upstream tip
+  local up=$1 temp local_tip head_merged new_head tree msg
+  temp=$(temp_commits_local | head -n 1 | cut -d' ' -f1)
+  if [ -z "$temp" ]; then
+    warn "no temporary commit found to collapse; resetting to $(git rev-parse --short "$up") (local commits may be flattened)"
+    git reset --mixed "$up" || die "reset --mixed failed (backup ref: $backup_ref)" 40
+    return 0
+  fi
+  local_tip=$(git rev-parse "$temp^" 2>/dev/null) || die "cannot resolve the parent of the temp commit $temp" 40
+  if git merge-base --is-ancestor "$local_tip" "$up"; then
+    # Nothing of the user's own was rebased/merged: collapse to the upstream tip as before.
+    say "==> collapsing commits: reset --mixed $(git rev-parse --short "$up")"
+    git reset --mixed "$up" || die "reset --mixed failed (backup ref: $backup_ref)" 40
+    return 0
+  fi
+  head_merged=$(git rev-parse --verify -q HEAD^2 || true)
+  if [ -n "$head_merged" ] && [ "$(git rev-parse HEAD^1)" = "$temp" ] && [ "$head_merged" = "$up" ]; then
+    # Merge tree of the real local tip and upstream (WITHOUT the parked changes):
+    # merge-tree computes it from the two commits alone, independent of the worktree.
+    tree=$(git merge-tree --write-tree "$local_tip" "$up" 2>/dev/null | head -n 1) || tree=""
+    if [ -n "$tree" ]; then
+      msg=$(git log -1 --format=%B HEAD)
+      new_head=$(printf '%s\n' "$msg" | git commit-tree "$tree" -p "$local_tip" -p "$up") \
+        || die "commit-tree failed (backup ref: $backup_ref)" 40
+      git update-ref -m "pullkeep: collapse temp commit" HEAD "$new_head" \
+        || die "update-ref failed (backup ref: $backup_ref)" 40
+      say "==> collapsing commits: rebuilt the merge without the temp commit -> $(git rev-parse --short "$new_head")"
+      git reset --mixed "$new_head" || die "reset --mixed failed (backup ref: $backup_ref)" 40
+    else
+      warn "could not rebuild the merge automatically; local commits are kept and the merged changes stay in the working tree"
+      git reset --mixed "$local_tip" || die "reset --mixed failed (backup ref: $backup_ref)" 40
+    fi
+  else
+    say "==> collapsing commits: reset --mixed $(git rev-parse --short "$local_tip")"
+    git reset --mixed "$local_tip" || die "reset --mixed failed (backup ref: $backup_ref)" 40
+  fi
+}
+
 # Keep only the newest $KEEP backups (snapshot ref plus its metadata file).
 prune_backups() {
   local n=0 r
@@ -412,7 +457,12 @@ if [ "$MODE" = "recover" ]; then
   say "==> found temp commit ${tmp_sha:0:12} (\"$tmp_sub\")"
   [ -n "$tmp_base" ] && say "    created on ${tmp_base:0:12}"
   say "==> collapsing to uncommitted changes: reset --mixed $(git rev-parse --short "$target") ($reason)"
-  git reset --mixed "$target" || die "reset --mixed failed" 40
+  up_tip=$(git rev-parse '@{upstream}' 2>/dev/null || true)
+  if [ -n "$up_tip" ] && [ "$target" = "$up_tip" ]; then
+    collapse_temp_commit "$target"
+  else
+    git reset --mixed "$target" || die "reset --mixed failed" 40
+  fi
   restore_staging_file "$(latest_staged_file)"
   if [ -n "$(temp_commits_local)" ]; then
     warn "another local temporary commit is still in the last $SCAN commits; inspect with: git log --oneline -$SCAN"
@@ -482,7 +532,7 @@ if [ "$MODE" = "finish" ]; then
   git merge-base --is-ancestor "$new_up" HEAD \
     || die "upstream $upstream ($(git rev-parse --short "$new_up")) is not merged into HEAD yet; resolve and commit first, or run: git pullkeep --recover" 20
   say "collapsing temp/merge commits back to uncommitted changes (target: $upstream)"
-  git reset --mixed "$new_up" || die "reset --mixed failed" 40
+  collapse_temp_commit "$new_up"
   restore_staging_file "$(latest_staged_file)"
   if [ -n "$(temp_commits_local)" ]; then
     warn "a temporary commit is still in the last $SCAN commits; inspect with: git log --oneline -$SCAN"
@@ -729,8 +779,7 @@ fi
 
 new_up=$(git rev-parse "$up_ref" 2>/dev/null) || new_up=$(git rev-parse "$up_ref_arg" 2>/dev/null) \
   || die "cannot resolve the new upstream tip" 40
-say "==> collapsing commits: reset --mixed $(git rev-parse --short "$new_up")"
-git reset --mixed "$new_up" || die "reset --mixed failed (backup ref: $backup_ref)" 40
+collapse_temp_commit "$new_up"
 restore_staging
 
 # ------------------------------------------------------------------ verification

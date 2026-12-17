@@ -4,6 +4,15 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-17
+
+### Fixed
+- A parked pull no longer flattens local commits. The temporary commit now collapses back
+  onto the commit it was created on (rebase) or into a rebuilt merge that keeps both the
+  local commits and the upstream merge, instead of resetting everything to the upstream
+  tip. Previously every commit made before the pull silently turned into uncommitted
+  changes. `--recover` follows the same rule when the upstream tip is the target.
+
 ## [0.1.4] - 2026-11-15
 
 ### Added

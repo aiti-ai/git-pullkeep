@@ -526,6 +526,35 @@ run -s recursive >"$WORKROOT/s28.log" 2>&1; rc=$?
 check "-s <strategy> relays without eating the value" '[ '"$rc"' -eq 0 ]'
 check "upstream content applied" 'grep -q "^seven$" b.txt'
 
+echo "== S29 --rebase: a local commit ahead survives parking =="
+mk s29
+pushseed s29 bash -c 'sed -i "s/^10$/ten/" a.txt'
+cd "$WORKROOT/s29/work" || exit 1
+echo local-ahead > committed.txt
+git add committed.txt && git commit -qm "local ahead commit"
+sed -i 's/^1$/ONE-local/' a.txt
+run --rebase >"$WORKROOT/s29.log" 2>&1; rc=$?
+check "--rebase run exits 0" '[ '"$rc"' -eq 0 ]'
+check "the local commit is still in history" 'git log --oneline | grep -q "local ahead commit"'
+check "the parked change is uncommitted again" 'git status --porcelain | grep -q "^ M a.txt"'
+check "the local edit is back" 'grep -q "^ONE-local$" a.txt'
+check "upstream change applied" 'grep -q "^ten$" a.txt'
+
+echo "== S30 merge: a local commit ahead survives parking =="
+mk s30
+pushseed s30 bash -c 'sed -i "s/^10$/ten/" a.txt'
+cd "$WORKROOT/s30/work" || exit 1
+echo local-ahead > committed.txt
+git add committed.txt && git commit -qm "local ahead commit"
+sed -i 's/^1$/ONE-local/' a.txt
+run >"$WORKROOT/s30.log" 2>&1; rc=$?
+check "merge run exits 0" '[ '"$rc"' -eq 0 ]'
+check "the local commit is still in history" 'git log --oneline | grep -q "local ahead commit"'
+check "upstream is merged in" 'git merge-base --is-ancestor origin/main HEAD'
+check "the parked change is uncommitted again" 'git status --porcelain | grep -q "^ M a.txt"'
+check "the local edit is back" 'grep -q "^ONE-local$" a.txt'
+check "upstream change applied" 'grep -q "^ten$" a.txt'
+
 echo ""
 echo "==== RESULT: PASS=$PASS FAIL=$FAIL ===="
 [ "$FAIL" -eq 0 ]

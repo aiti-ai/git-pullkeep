@@ -1,6 +1,6 @@
 {
   "name": "git-pullkeep",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "git pull that keeps every uncommitted change: only the blocking files are parked in a temporary commit, then collapsed back. No stash.",
   "keywords": [
     "git",
