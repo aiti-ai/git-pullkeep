@@ -241,7 +241,7 @@ latest_staged_file() { ls -t "$gdir"/pullkeep-staged-* 2>/dev/null | head -n 1; 
 #   - merge : rebuild the merge with the temp commit's parent as first parent, keeping the
 #             merged tree, so both the local commits and the upstream merge stay in history.
 collapse_temp_commit() { # $1 = upstream tip
-  local up=$1 temp local_tip head_merged new_head tree msg
+  local up=$1 temp local_tip head_merged new_head tree msg idx
   temp=$(temp_commits_local | head -n 1 | cut -d' ' -f1)
   if [ -z "$temp" ]; then
     warn "no temporary commit found to collapse; resetting to $(git rev-parse --short "$up") (local commits may be flattened)"
@@ -260,6 +260,22 @@ collapse_temp_commit() { # $1 = upstream tip
     # Merge tree of the real local tip and upstream (WITHOUT the parked changes):
     # merge-tree computes it from the two commits alone, independent of the worktree.
     tree=$(git merge-tree --write-tree "$local_tip" "$up" 2>/dev/null | head -n 1) || tree=""
+    if [ -z "$tree" ]; then
+      # git < 2.38 has no `merge-tree --write-tree`: rebuild the same tree in a scratch
+      # index -- start from the merge's own tree and reverse-apply the parked patch
+      # (local_tip..temp); what is left is exactly the merge of local_tip and upstream.
+      idx="$gdir/pullkeep-merge-index"
+      rm -f "$idx"
+      if GIT_INDEX_FILE="$idx" git read-tree HEAD 2>/dev/null; then
+        if git diff --quiet "$local_tip" "$temp"; then
+          tree=$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null) || tree=""
+        elif git diff --binary "$local_tip" "$temp" \
+             | GIT_INDEX_FILE="$idx" git apply --cached -R - 2>/dev/null; then
+          tree=$(GIT_INDEX_FILE="$idx" git write-tree 2>/dev/null) || tree=""
+        fi
+      fi
+      rm -f "$idx"
+    fi
     if [ -n "$tree" ]; then
       msg=$(git log -1 --format=%B HEAD)
       new_head=$(printf '%s\n' "$msg" | git commit-tree "$tree" -p "$local_tip" -p "$up") \
