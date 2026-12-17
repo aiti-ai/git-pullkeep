@@ -15,7 +15,15 @@ trap 'rm -rf "$WORKROOT"' EXIT
 PASS=0; FAIL=0
 ok()    { printf '  [PASS] %s\n' "$*"; PASS=$((PASS+1)); }
 bad()   { printf '  [FAIL] %s\n' "$*"; FAIL=$((FAIL+1)); }
-check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# Assertions run with pipefail off: `grep -q` closes the pipe as soon as it matches, the
+# writer upstream then dies of SIGPIPE, and pipefail would report the whole assertion as
+# failed even though the match succeeded (on macOS `git log | grep -q` fails 199/200 runs).
+# The assertions only ever care about the last command's verdict.
+check() {
+  set +o pipefail
+  if eval "$2"; then ok "$1"; else bad "$1"; fi
+  set -o pipefail
+}
 
 # BSD/macOS sed has no suffix-less `sed -i`: it consumes the next argument as the backup
 # suffix and silently corrupts every in-place edit (GNU sed accepts the same call). The
